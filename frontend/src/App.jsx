@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
+import {
+  getDemoData,
+  subscribeDemoData,
+} from './demoStore'
 import './App.css'
+
 
 const API = 'https://sistem-antrian-production-85e7.up.railway.app/api/antrian/hari-ini'
 
@@ -43,14 +48,27 @@ const poliList = [
 ]
 
 function App() {
+  const isDemoMode =
+    new URLSearchParams(window.location.search).get('mode') === 'demo'
   const [antrian, setAntrian] = useState([])
   const [nomorDicari, setNomorDicari] = useState('')
   const [hasilCek, setHasilCek] = useState(null)
   const [detailPoli, setDetailPoli] = useState(null)
 
   useEffect(() => {
+    if (isDemoMode) {
+      const data = getDemoData()
+      setAntrian(data.antrian)
+
+      const unsubscribe = subscribeDemoData((dataTerbaru) => {
+        setAntrian(dataTerbaru.antrian)
+      })
+
+      return unsubscribe
+    }
+
     ambilAntrian()
-  }, [])
+  }, [isDemoMode])  
 
   const ambilAntrian = () => {
     fetch(API)

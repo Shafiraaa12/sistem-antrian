@@ -11,11 +11,16 @@ let Halaman;
 if (window.location.pathname === "/login") {
   Halaman = Login;
 } else if (window.location.pathname === "/petugas") {
-  if (sessionStorage.getItem("isLogin") === "true") {
+  const isDemoMode =
+    new URLSearchParams(window.location.search).get("mode") == "demo";
+  if (
+    isDemoMode ||
+    sessionStorage.getItem("isLogin") === "true"
+  ) {
     Halaman = Petugas;
   } else {
     window.location.href = "/login";
-  }  
+  } 
 } else {
   Halaman = App;
 }

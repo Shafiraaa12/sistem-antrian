@@ -1,4 +1,10 @@
 import { useEffect, useState } from "react";
+import {
+  getDemoData,
+  saveDemoData,
+  subscribeDemoData,
+  resetDemoData,
+} from "./demoStore";
 import "./Petugas.css";
 
 const API = "https://sistem-antrian-production-85e7.up.railway.app/api/antrian";
@@ -25,9 +31,19 @@ const ruangList = [
 ];
 
 function Petugas() {
+  const isDemoMode =
+    new URLSearchParams(window.location.search).get("mode") === "demo";
   const handleLogout = () => {
     sessionStorage.removeItem("isLogin");
     window.location.href = "/login";
+  };
+  const handleResetDemo = () => {
+    const konfirmasi = window.confirm(
+      "Apakah anda yakin ingin mengembalikan data Demo Mode ke kondisi awal?"
+    );
+    if (!konfirmasi) return;
+    resetDemoData();
+    setPesan("Data Demo Mode berhasil direset.");
   };  
   const [antrian, setAntrian] = useState([]);
   const [poliList, setPoliList] = useState([]);
@@ -53,6 +69,15 @@ function Petugas() {
   // =========================
 
   const ambilData = async () => {
+    if (isDemoMode) {
+      const data = getDemoData();
+
+      setAntrian(data.antrian);
+      setPoliList(data.poliList);
+      setDokterList(data.dokterList);
+
+      return;
+    }
     try {
       const [antrianResponse, poliResponse, dokterResponse] =
         await Promise.all([
@@ -82,9 +107,21 @@ function Petugas() {
     }
   };
 
+  //useEffect(() => {
+    //ambilData();
+  //}, []);
+
   useEffect(() => {
+    if (isDemoMode) {
+      ambilData();
+
+      const unsubscribe = subscribeDemoData(() => {
+        ambilData();
+      });
+      return unsubscribe;
+    }
     ambilData();
-  }, []);
+  }, [isDemoMode])
 
   // =========================
   // FILTER DATA
@@ -147,6 +184,44 @@ function Petugas() {
     setLoading(true);
     setPesan("");
 
+    if (isDemoMode) {
+      const data = getDemoData();
+      const poliTerpilih = data.poliList.find(
+        (poli) => poli.id === Number(poliId)
+      );
+      const dokterTerpilih = data.dokterList.find(
+        (dokter) => dokter.id === Number(dokterId)
+      );
+      const antreanBaru = {
+        id: Date.now(),
+        nomor: nomor.toUpperCase(),
+        status: "MENUNGGU",
+        tanggal,
+        ruang,
+        poli: poliTerpilih,
+        dokter: {
+          id: dokterTerpilih.id,
+          nama: dokterTerpilih.nama,
+        },
+        waktuDipanggil: null,
+        waktuSelesai: null,
+        waktuDilewati: null,
+        waktuPanggilUlang: null,
+        pernahDipanggilLagi: false,
+      };
+
+      const dataTerbaru = {
+        ...data,
+        antrian: [...data.antrian, antreanBaru],
+      };
+
+      saveDemoData(dataTerbaru);
+      setNomor("");
+      setPesan("Antrean berhasil ditambahkan.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const params = new URLSearchParams({
         nomor: nomor.toUpperCase(),
@@ -190,6 +265,120 @@ function Petugas() {
   const jalankanAksi = async (url) => {
     setLoading(true);
     setPesan("");
+
+    if (isDemoMode) {
+      const id = Number(url.split("/").slice(-2, -1)[0]);
+      const aksi = url.split("/").pop();
+      const data = getDemoData();
+      const antreanDipilih = data.antrian.find(
+        (item) => item.id === id
+      );
+      if (!antreanDipilih) {
+        setPesan("Antrean tidak ditemukan.");
+        setLoading(false);
+        return;
+      }
+      if (aksi === "panggil") {
+        data.antrian = data.antrian.map((item) => {
+          const antreanSatuRuangan =
+            item.tanggal === antreanDipilih.tanggal &&
+            item.poli?.id === antreanDipilih.poli?.id &&
+            item.ruang === antreanDipilih.ruang;
+
+          if (
+            antreanSatuRuangan &&
+            item.id !== id &&
+            item.status === "DIPANGGIL"
+          ) {
+            return {
+              ...item,
+              status: "SELESAI",
+              waktuSelesai: new Date().toISOString(),
+            };
+          }
+          if (item.id === id) {
+            return {
+              ...item,
+              status: "DIPANGGIL",
+              waktuDipanggil: new Date().toISOString(),
+            };
+          }
+          return item; 
+        });
+      }
+      else if (aksi === "lewati") {
+        data.antrian = data.antrian.map((item) => 
+        item.id === id
+          ? {
+              ...item,
+              status: "DILEWATI",
+              waktuDilewati: new Date().toISOString(),
+            }
+          : item
+        );
+      }
+      else if (aksi === "selesai") {
+        if (antreanDipilih.status !== "DIPANGGIL") {
+          setPesan("Antrean hanya dapat diselesaikan jika sedang DIPANGGIL.");
+          setLoading(false);
+          return;
+        }
+        data.antrian = data.antrian.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status: 'SELESAI',
+              waktuSelesai: new Date().toISOString(),
+            }
+          : item
+        );
+      }
+      else if (aksi ===  "panggil-ulang") {
+        if (antreanDipilih.status !== "DILEWATI") {
+          setPesan("Antrean hanya dapat dipanggil ulang jika statusnya DILEWATI");
+          setLoading(false);
+          return;
+        }
+        if (antreanDipilih.pernahDipanggilLagi) {
+          setPesan("Antrean sudah pernag dipanggil ulang.");
+          setLoading(false);
+          return;
+        }
+        data.antrian = data.antrian.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: "MENUNGGU",
+                waktuPanggilUlang: new Date().toISOString(),
+                pernahDipanggilLagi: true,
+              }
+            : item
+        );
+      }
+      else {
+        setPesan("Aksi antrean tidak dikenali.");
+        setLoading(false);
+        return;
+      }
+      if (riwayatRuang) {
+        const dataRuanganBaru = data.antrian
+          .filter(
+            (item) =>
+              item.tanggal === tanggal &&
+            item.ruang === riwayatRuang.ruang.nama &&
+            item.poli?.id === riwayatRuang.ruang.poliId
+          )
+          .sort((a, b) => a.id - b.id);
+        setRiwayatRuang({
+          ...riwayatRuang,
+          data: dataRuanganBaru,
+        });  
+      }
+      saveDemoData(data);
+      setPesan("Aksi antrean berhasil dilakukan.");
+      setLoading(false);
+      return;
+    }
 
     try {
       const response = await fetch(url, {
@@ -306,12 +495,24 @@ function Petugas() {
           </p>
         </div>
 
-        <button
-          className="btn-refresh"
-          onClick={handleLogout}
-        >
-          Logout
-        </button>
+        <div>
+          {isDemoMode && (
+          <button
+            className="btn-refresh"
+            onClick={handleResetDemo}
+          >
+            Reset Demo
+          </button>
+          )}
+          {!isDemoMode && (
+          <button  
+            className="btn-refresh"
+            onClick={handleLogout}
+          >
+            Logout
+          </button>
+          )}
+        </div>
 
       </header>
 
